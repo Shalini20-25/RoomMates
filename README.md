@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # RoomMates - Auth Module
 
     docker compose up -d                 # mongo + redis
@@ -13,3 +14,6 @@ Notes
 - TypeScript is pinned to 5.9 because ts-jest does not support TypeScript 7 yet.
 
 API base path: `/api/v1/auth`
+=======
+# RoomMates
+>>>>>>> 82b7f170768fdd6d71dde1a4ddf782f4ba219efa
