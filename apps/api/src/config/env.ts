@@ -21,6 +21,17 @@ const schema = z.object({
   MSG91_AUTH_KEY: z.string().min(1),
   MSG91_OTP_TEMPLATE_ID: z.string().min(1),
 
+  API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GITHUB_CLIENT_ID: z.string().optional(),
+  GITHUB_CLIENT_SECRET: z.string().optional(),
+  /** Hosts occupation documents may be hosted on (admins open these links, so keep it a strict allowlist). */
+  OCCUPATION_DOCUMENT_HOSTS: z
+    .string()
+    .default('res.cloudinary.com')
+    .transform((v) => v.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)),
+
   OTP_DEV_LOG: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
 });
 

@@ -33,6 +33,14 @@ export const resetPasswordTemplate = (name: string, code: string, ttlMinutes: nu
   ),
 });
 
+export const linkProviderTemplate = (name: string, providerLabel: string, code: string, ttlMinutes: number) => ({
+  subject: `${code} is your RoomMates code to link ${providerLabel}`,
+  html: shell(
+    `Link your ${escapeHtml(providerLabel)} account`,
+    `Hi ${escapeHtml(name)}, someone signed in with ${escapeHtml(providerLabel)} using your email address. To connect it to your RoomMates account, enter this code.${codeBlock(code)}It expires in ${ttlMinutes} minutes. If this wasn't you, ignore this email: nothing was linked and your account is safe.`,
+  ),
+});
+
 export const newDeviceTemplate = (name: string, device: string, ip: string, when: string) => ({
   subject: 'New sign-in to your RoomMates account',
   html: shell(

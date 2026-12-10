@@ -1,7 +1,7 @@
 import { Resend } from 'resend';
 import { env } from '@/config/env';
 import { ApiError } from '@/utils/ApiError';
-import { newDeviceTemplate, resetPasswordTemplate, verifyEmailTemplate } from './templates';
+import { linkProviderTemplate, newDeviceTemplate, resetPasswordTemplate, verifyEmailTemplate } from './templates';
 
 const resend = new Resend(env.RESEND_API_KEY);
 
@@ -18,6 +18,8 @@ export const emailProvider = {
     send(to, verifyEmailTemplate(name, code, ttlMinutes)),
   sendPasswordResetOtp: (to: string, name: string, code: string, ttlMinutes: number) =>
     send(to, resetPasswordTemplate(name, code, ttlMinutes)),
+  sendOAuthLinkOtp: (to: string, name: string, providerLabel: string, code: string, ttlMinutes: number) =>
+    send(to, linkProviderTemplate(name, providerLabel, code, ttlMinutes)),
   sendNewDeviceAlert: (to: string, name: string, device: string, ip: string) =>
     send(to, newDeviceTemplate(name, device, ip, new Date().toUTCString())),
 };

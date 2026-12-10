@@ -143,6 +143,7 @@ export async function rotateRefreshToken(rawToken: string, ctx: RequestContext):
     );
     if (reused) {
       await flagRevoked([reused._id]);
+      eventBus.emit('auth.refresh_reuse_detected', { userId: reused.userId.toString(), sessionId: reused._id.toString(), ip: ctx.ip, userAgent: ctx.userAgent, deviceId: ctx.deviceId });
       throw ApiError.unauthorized('REFRESH_REUSED', 'Session revoked for security. Please log in again.');
     }
     throw ApiError.unauthorized('REFRESH_INVALID', 'Invalid or expired refresh token');

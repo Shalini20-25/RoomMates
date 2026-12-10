@@ -17,5 +17,11 @@ Object.assign(process.env, {
   EMAIL_FROM: 'RoomMates <test@roommates.test>',
   MSG91_AUTH_KEY: 'test',
   MSG91_OTP_TEMPLATE_ID: 'test',
+  API_PUBLIC_URL: 'http://localhost:4000',
+  GOOGLE_CLIENT_ID: 'google-client-id',
+  GOOGLE_CLIENT_SECRET: 'google-client-secret',
+  GITHUB_CLIENT_ID: 'github-client-id',
+  GITHUB_CLIENT_SECRET: 'github-client-secret',
+  OCCUPATION_DOCUMENT_HOSTS: 'res.cloudinary.com',
   OTP_DEV_LOG: 'false', // deliver through the (mocked) providers so tests can read the codes
 });

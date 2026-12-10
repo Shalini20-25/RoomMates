@@ -1,10 +1,11 @@
 import { Types } from 'mongoose';
 import { env } from '@/config/env';
 import { redis } from '@/config/redis';
-import { eventBus } from '@/core/events';
+import { eventBus, type EventMeta } from '@/core/events';
 import { emailProvider } from '@/providers/email/email.provider';
 import { smsProvider } from '@/providers/sms/sms.provider';
 import { ApiError } from '@/utils/ApiError';
+import { sha256 } from '@/utils/crypto';
 import { hashPassword, verifyPassword } from '@/utils/hash';
 import { AccountStatus, UserModel, toAuthUser, type UserDoc } from '@/modules/users/user.model';
 import { LOGIN, OTP, PHONE_PENDING_KEY_PREFIX } from './auth.constants';
@@ -69,7 +70,7 @@ async function registerFailedLogin(identifier: string): Promise<void> {
 
 /* ------------------------------------------------------------------- signup */
 
-export async function signup(input: SignupInput): Promise<{ email: string; otpExpiresInSeconds: number }> {
+export async function signup(input: SignupInput, meta: EventMeta = {}): Promise<{ email: string; otpExpiresInSeconds: number }> {
   const { fullName, username, email, phone, password, role } = input;
 
   // An unverified account never had platform access, so it must not block the real owner of the
@@ -96,7 +97,7 @@ export async function signup(input: SignupInput): Promise<{ email: string; otpEx
     throw err;
   }
 
-  eventBus.emit('user.registered', { userId: user._id.toString() });
+  eventBus.emit('user.registered', { userId: user._id.toString(), ...meta });
 
   await clearResendCooldown('email_verify', email); // a new account always gets its first code
   const code = await issueOtp('email_verify', email);
@@ -116,13 +117,14 @@ export async function verifyEmail(email: string, code: string, ctx: RequestConte
 
   if (!user.emailVerifiedAt) {
     user.emailVerifiedAt = new Date();
-    eventBus.emit('user.email_verified', { userId: user._id.toString() });
+    eventBus.emit('user.email_verified', { userId: user._id.toString(), ...ctx });
   }
   user.lastLoginAt = new Date();
   await user.save();
 
   // Verifying the email is the user's first authenticated moment, so start their session here.
   const tokens = await issueSession(user, ctx, false);
+  eventBus.emit('auth.login', { userId: user._id.toString(), sessionId: tokens.sessionId, method: 'email_verification', ...ctx });
   return { user: toAuthUser(user.toObject()), tokens };
 }
 
@@ -166,7 +168,7 @@ export async function sendPhoneOtp(userId: string, requestedPhone?: string): Pro
   return { phone: target, otpExpiresInSeconds: OTP.TTL_SECONDS };
 }
 
-export async function verifyPhoneOtp(userId: string, code: string): Promise<ReturnType<typeof toAuthUser>> {
+export async function verifyPhoneOtp(userId: string, code: string, meta: EventMeta = {}): Promise<ReturnType<typeof toAuthUser>> {
   const pendingKey = `${PHONE_PENDING_KEY_PREFIX}${userId}`;
   const phone = await redis.get(pendingKey);
   if (!phone) throw ApiError.badRequest('OTP_EXPIRED', 'Code expired or not requested. Request a new one.');
@@ -177,7 +179,7 @@ export async function verifyPhoneOtp(userId: string, code: string): Promise<Retu
   try {
     const user = await UserModel.findByIdAndUpdate(userId, { $set: { phone, phoneVerifiedAt: new Date() } }, { returnDocument: 'after' });
     if (!user) throw ApiError.notFound('USER_NOT_FOUND', 'Account not found');
-    eventBus.emit('user.phone_verified', { userId });
+    eventBus.emit('user.phone_verified', { userId, ...meta });
     return toAuthUser(user.toObject());
   } catch (err) {
     if (isDuplicateKey(err)) throw duplicateToConflict(err);
@@ -189,7 +191,12 @@ export async function verifyPhoneOtp(userId: string, code: string): Promise<Retu
 
 export async function login(input: LoginInput, ctx: RequestContext): Promise<AuthResult> {
   const { identifier, password, rememberMe } = input;
-  await assertNotLocked(identifier);
+  try {
+    await assertNotLocked(identifier);
+  } catch (err) {
+    eventBus.emit('auth.login_failed', { identifierDigest: sha256(identifier), reason: 'locked', ...ctx });
+    throw err;
+  }
 
   const user = await UserModel.findOne(identifier.includes('@') ? { email: identifier } : { username: identifier }).select('+passwordHash');
 
@@ -199,9 +206,13 @@ export async function login(input: LoginInput, ctx: RequestContext): Promise<Aut
 
   if (!user || !passwordOk) {
     await registerFailedLogin(identifier);
+    eventBus.emit('auth.login_failed', { userId: user?._id.toString(), identifierDigest: sha256(identifier), reason: 'invalid_credentials', ...ctx });
     throw ApiError.unauthorized('INVALID_CREDENTIALS', 'Incorrect email/username or password');
   }
 
+  if (user.status !== AccountStatus.ACTIVE) {
+    eventBus.emit('auth.login_failed', { userId: user._id.toString(), identifierDigest: sha256(identifier), reason: 'account_suspended', ...ctx });
+  }
   assertActive(user);
 
   if (!user.emailVerifiedAt) {
@@ -212,6 +223,7 @@ export async function login(input: LoginInput, ctx: RequestContext): Promise<Aut
     } catch (err) {
       if (!(err instanceof ApiError)) throw err;
     }
+    eventBus.emit('auth.login_failed', { userId: user._id.toString(), identifierDigest: sha256(identifier), reason: 'email_not_verified', ...ctx });
     throw new ApiError(403, 'EMAIL_NOT_VERIFIED', 'Verify your email to continue', { email: user.email });
   }
 
@@ -220,6 +232,7 @@ export async function login(input: LoginInput, ctx: RequestContext): Promise<Aut
   await user.save();
 
   const tokens = await issueSession(user, ctx, rememberMe);
+  eventBus.emit('auth.login', { userId: user._id.toString(), sessionId: tokens.sessionId, method: 'password', ...ctx });
   return { user: toAuthUser(user.toObject()), tokens };
 }
 
@@ -229,20 +242,23 @@ export async function refreshToken(rawRefreshToken: string, ctx: RequestContext)
   return rotateRefreshToken(rawRefreshToken, ctx);
 }
 
-export async function logout(sessionId: string): Promise<void> {
+export async function logout(sessionId: string, actor?: { userId: string } & EventMeta): Promise<void> {
   await revokeSessions([new Types.ObjectId(sessionId)], 'logout');
+  if (actor) eventBus.emit('auth.logout', { sessionId, ...actor });
 }
 
-export async function logoutAllDevices(userId: string, currentSessionId: string, keepCurrent: boolean): Promise<void> {
+export async function logoutAllDevices(userId: string, currentSessionId: string, keepCurrent: boolean, meta: EventMeta = {}): Promise<void> {
   await logoutAll(userId, keepCurrent ? currentSessionId : undefined);
+  eventBus.emit('auth.logout_all', { userId, sessionId: currentSessionId, keepCurrent, ...meta });
 }
 
 /* --------------------------------------------------------- password flows */
 
 /** Always resolves the same way, whether or not the email exists. */
-export async function forgotPassword(email: string): Promise<void> {
+export async function forgotPassword(email: string, meta: EventMeta = {}): Promise<void> {
   const user = await UserModel.findOne({ email }).select('fullName status');
   if (!user || user.status !== AccountStatus.ACTIVE) return;
+  eventBus.emit('auth.password_reset_requested', { userId: user._id.toString(), ...meta });
 
   try {
     const code = await issueOtp('password_reset', email);
@@ -253,7 +269,7 @@ export async function forgotPassword(email: string): Promise<void> {
   }
 }
 
-export async function resetPassword(input: ResetPasswordInput): Promise<void> {
+export async function resetPassword(input: ResetPasswordInput, meta: EventMeta = {}): Promise<void> {
   const { email, code, newPassword } = input;
   await verifyOtp('password_reset', email, code);
 
@@ -266,15 +282,16 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
   if (!user.emailVerifiedAt) {
     // They just proved control of the inbox, which is exactly what email verification means.
     user.emailVerifiedAt = new Date();
-    eventBus.emit('user.email_verified', { userId: user._id.toString() });
+    eventBus.emit('user.email_verified', { userId: user._id.toString(), ...meta });
   }
   await user.save();
 
   await revokeAllUserSessions(user._id, 'password_reset');
   await redis.del(failKey(email)); // clear any login lockout
+  eventBus.emit('auth.password_reset', { userId: user._id.toString(), ...meta });
 }
 
-export async function changePassword(userId: string, currentSessionId: string, input: ChangePasswordInput): Promise<void> {
+export async function changePassword(userId: string, currentSessionId: string, input: ChangePasswordInput, meta: EventMeta = {}): Promise<void> {
   const user = await UserModel.findById(userId).select('+passwordHash');
   if (!user) throw ApiError.notFound('USER_NOT_FOUND', 'Account not found');
   if (!user.passwordHash) {
@@ -295,6 +312,7 @@ export async function changePassword(userId: string, currentSessionId: string, i
 
   // Sign out every other device; the device that made the change stays logged in.
   await revokeAllUserSessions(user._id, 'password_changed', currentSessionId);
+  eventBus.emit('auth.password_changed', { userId, sessionId: currentSessionId, ...meta });
 }
 
 /* ---------------------------------------------------------------------- me */

@@ -13,6 +13,7 @@ export const SESSION = {
 
 export const REFRESH_COOKIE = 'rm_refresh';
 export const DEVICE_COOKIE = 'rm_device';
+export const OAUTH_STATE_COOKIE = 'rm_oauth_state';
 export const SOFT_DELETE_RETENTION_DAYS = 30;
 
 export const LOGIN = {

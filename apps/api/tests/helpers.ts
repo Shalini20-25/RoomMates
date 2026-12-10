@@ -1,6 +1,10 @@
 import request from 'supertest';
 import type { Response } from 'supertest';
 import { createApp } from '@/app';
+import { AuditLogModel, type IAuditLog } from '@/modules/audit/audit-log.model';
+import { flushAudit } from '@/modules/audit/audit.service';
+import { issueSession } from '@/modules/auth/token.service';
+import { Role, UserModel } from '@/modules/users/user.model';
 import { redis } from '@/config/redis';
 import { emailProvider } from '@/providers/email/email.provider';
 import { smsProvider } from '@/providers/sms/sms.provider';
@@ -90,4 +94,33 @@ export async function loginOnNewDevice(u: Pick<RegisteredUser, 'data'>, remember
   const device = newDevice();
   const res = await device.post(`${BASE}/login`).send({ identifier: u.data.email, password: u.data.password, rememberMe }).expect(200);
   return { device, accessToken: res.body.data.accessToken as string, sessionId: res.body.data.sessionId as string };
+}
+
+/** Audit writes are asynchronous; flush before asserting. */
+export async function auditRows(filter: Record<string, unknown> = {}): Promise<IAuditLog[]> {
+  await flushAudit();
+  return AuditLogModel.find(filter).sort({ createdAt: 1 }).lean<IAuditLog[]>();
+}
+
+export interface TestAdmin {
+  userId: string;
+  accessToken: string;
+  sessionId: string;
+  email: string;
+}
+
+/** Admins can't self-register, so tests create them directly and mint a real session for them. */
+export async function createAdmin(overrides: Record<string, unknown> = {}): Promise<TestAdmin> {
+  const d = userData();
+  const user = await UserModel.create({
+    fullName: 'Admin User',
+    username: d.username,
+    email: d.email,
+    phone: d.phone,
+    role: Role.ADMIN,
+    emailVerifiedAt: new Date(),
+    ...overrides,
+  });
+  const tokens = await issueSession(user, { ip: '127.0.0.1', userAgent: 'jest-admin', deviceId: `admin-device-${d.username}-000000` }, false);
+  return { userId: user._id.toString(), accessToken: tokens.accessToken, sessionId: tokens.sessionId, email: d.email };
 }

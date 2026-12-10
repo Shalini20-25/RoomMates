@@ -47,6 +47,9 @@ export interface IUser {
   passwordHash?: string; // absent for OAuth-only accounts
   role: Role;
   status: AccountStatus;
+  suspendedAt?: Date;
+  suspendedBy?: Types.ObjectId;
+  suspensionReason?: string;
 
   // Identity verification ladder: L1 email, L2 phone, L3 government ID
   emailVerifiedAt?: Date;
@@ -63,7 +66,7 @@ export interface IUser {
     verifiedAt?: Date;
   };
 
-  oauthAccounts: { provider: OAuthProvider; providerId: string }[];
+  oauthAccounts: { provider: OAuthProvider; providerId: string; email?: string; linkedAt?: Date }[];
 
   /** Bump to invalidate every access/refresh token for the user (password reset, etc.). */
   tokenVersion: number;
@@ -92,6 +95,9 @@ const userSchema = new Schema<IUser>(
     passwordHash: { type: String, select: false },
     role: { type: String, enum: Object.values(Role), default: Role.SEEKER },
     status: { type: String, enum: Object.values(AccountStatus), default: AccountStatus.ACTIVE },
+    suspendedAt: Date,
+    suspendedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    suspensionReason: { type: String, maxlength: 300 },
 
     emailVerifiedAt: Date,
     phoneVerifiedAt: Date,
@@ -111,7 +117,15 @@ const userSchema = new Schema<IUser>(
     },
 
     oauthAccounts: {
-      type: [{ _id: false, provider: { type: String, enum: Object.values(OAuthProvider) }, providerId: String }],
+      type: [
+        {
+          _id: false,
+          provider: { type: String, enum: Object.values(OAuthProvider), required: true },
+          providerId: { type: String, required: true },
+          email: { type: String, lowercase: true, trim: true },
+          linkedAt: { type: Date, default: Date.now },
+        },
+      ],
       default: [],
     },
 
@@ -139,7 +153,20 @@ userSchema.index(
 );
 userSchema.index(
   { 'oauthAccounts.provider': 1, 'oauthAccounts.providerId': 1 },
-  { partialFilterExpression: { isDeleted: false, 'oauthAccounts.providerId': { $type: 'string' } } },
+  // Unique: a provider identity can belong to exactly one live account, enforced by the database.
+  { unique: true, partialFilterExpression: { isDeleted: false, 'oauthAccounts.providerId': { $type: 'string' } } },
+);
+// A verified organisation email can back only one live account.
+userSchema.index(
+  { 'occupation.orgEmail': 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      isDeleted: false,
+      'occupation.verificationLevel': { $gte: 2 },
+      'occupation.orgEmail': { $type: 'string' },
+    },
+  },
 );
 userSchema.index({ role: 1, status: 1, createdAt: -1 }); // admin queries
 userSchema.index({ 'occupation.verificationLevel': 1 }); // future matching filters

@@ -4,7 +4,7 @@ import { ApiError } from '@/utils/ApiError';
 import { generateNumericCode, hmacSha256, safeEqual } from '@/utils/crypto';
 import { OTP } from './auth.constants';
 
-export type OtpPurpose = 'email_verify' | 'phone_verify' | 'password_reset' | 'org_email_verify';
+export type OtpPurpose = 'email_verify' | 'phone_verify' | 'password_reset' | 'org_email_verify' | 'oauth_link';
 
 const norm = (identifier: string) => identifier.trim().toLowerCase();
 const otpKey = (p: OtpPurpose, id: string) => `otp:${p}:${norm(id)}`;
