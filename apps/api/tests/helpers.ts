@@ -124,3 +124,67 @@ export async function createAdmin(overrides: Record<string, unknown> = {}): Prom
   const tokens = await issueSession(user, { ip: '127.0.0.1', userAgent: 'jest-admin', deviceId: `admin-device-${d.username}-000000` }, false);
   return { userId: user._id.toString(), accessToken: tokens.accessToken, sessionId: tokens.sessionId, email: d.email };
 }
+
+/* ---------------------------------------------------------------- profile helpers */
+
+export const PROFILE = '/api/v1/profile';
+export const ONBOARDING = '/api/v1/onboarding';
+
+/** `YYYY-MM-DD`, `offsetDays` from today (UTC). */
+export const dateOnly = (offsetDays = 0): string => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+
+/** The date that makes someone exactly `years` old today (+ `extraDays` to land just before/after the birthday). */
+export const birthDateForAge = (years: number, extraDays = 0): string => {
+  const d = new Date();
+  d.setUTCFullYear(d.getUTCFullYear() - years);
+  d.setUTCDate(d.getUTCDate() + extraDays);
+  return d.toISOString().slice(0, 10);
+};
+
+export const minimalProfile = (o: Record<string, unknown> = {}) => ({
+  firstName: 'Riya',
+  lastName: 'Sharma',
+  dateOfBirth: birthDateForAge(25),
+  ...o,
+});
+
+/** A fully filled profile: scores exactly 100. */
+export const fullProfile = (o: Record<string, unknown> = {}) => ({
+  ...minimalProfile(),
+  displayName: 'Riya S.',
+  gender: 'female',
+  city: 'Delhi',
+  state: 'Delhi',
+  country: 'India',
+  bio: 'Product designer who loves quiet evenings and good coffee.',
+  profilePhotoUrl: 'https://res.cloudinary.com/roommates/image/upload/v1/riya.jpg',
+  sleepSchedule: 'regular',
+  wakeupSchedule: 'morning',
+  cleanlinessLevel: 'tidy',
+  smoker: false,
+  drinker: false,
+  petsFriendly: true,
+  vegetarian: true,
+  nonVegetarian: false,
+  vegan: false,
+  cookingFrequency: 'often',
+  budgetMin: 8000,
+  budgetMax: 15000,
+  preferredLocations: ['Lajpat Nagar', 'Saket'],
+  moveInDate: dateOnly(30),
+  occupation: 'professional',
+  company: 'Acme Corp',
+  workMode: 'hybrid',
+  roommateGenderPreference: 'female',
+  preferredAgeMin: 22,
+  preferredAgeMax: 32,
+  ...o,
+});
+
+export const postProfile = (u: Pick<RegisteredUser, 'device' | 'accessToken'>, body: Record<string, unknown> = fullProfile()) =>
+  u.device.post(PROFILE).set(bearer(u.accessToken)).send(body);
+
+export const patchProfile = (u: Pick<RegisteredUser, 'device' | 'accessToken'>, body: Record<string, unknown>) =>
+  u.device.patch(PROFILE).set(bearer(u.accessToken)).send(body);
+
+export const getProfile = (u: Pick<RegisteredUser, 'device' | 'accessToken'>) => u.device.get(`${PROFILE}/me`).set(bearer(u.accessToken));

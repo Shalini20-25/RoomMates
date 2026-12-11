@@ -26,6 +26,11 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GITHUB_CLIENT_ID: z.string().optional(),
   GITHUB_CLIENT_SECRET: z.string().optional(),
+  /** Hosts profile photos may be served from. Strict allowlist: stops tracking pixels and arbitrary-URL fetches later. */
+  PROFILE_PHOTO_HOSTS: z
+    .string()
+    .default('res.cloudinary.com')
+    .transform((v) => v.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)),
   /** Hosts occupation documents may be hosted on (admins open these links, so keep it a strict allowlist). */
   OCCUPATION_DOCUMENT_HOSTS: z
     .string()

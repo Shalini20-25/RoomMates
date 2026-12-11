@@ -4,6 +4,7 @@ import { disconnectDb } from '@/config/db';
 import { env } from '@/config/env';
 import { redis } from '@/config/redis';
 import '@/modules/audit/audit-log.model';
+import '@/modules/profile/profile.model';
 import { flushAudit } from '@/modules/audit/audit.service';
 import '@/modules/auth/session.model';
 import '@/modules/users/user.model';

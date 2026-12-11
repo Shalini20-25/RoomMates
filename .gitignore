@@ -1,29 +1,3 @@
-# Dependencies
-node_modules/
-
-# Build output
-dist/
-coverage/
-
-# Environment files
+node_modules
+dist
 .env
-.env.local
-.env.production
-.env.development
-
-# Logs
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# IDE files
-.vscode/
-.idea/
-
-# Temporary files
-*.tmp
-*.temp

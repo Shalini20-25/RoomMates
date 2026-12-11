@@ -24,6 +24,11 @@ export interface DomainEvents {
   'user.restored': WithMeta<{ userId: string }>;
   'session.new_device': { userId: string; sessionId: string; deviceLabel: string; ip: string };
 
+  'profile.created': WithMeta<{ userId: string; profileId: string }>;
+  'profile.updated': WithMeta<{ userId: string; profileId: string; changedFields: string[] }>;
+  'profile.completed': WithMeta<{ userId: string; profileId: string; score: number }>;
+  'profile.deleted': WithMeta<{ userId: string; profileId: string }>;
+
   'auth.login': WithMeta<{ userId: string; sessionId: string; method: string }>;
   /** `identifierDigest` is a SHA-256 of what was typed, so logs never hold other people's emails. */
   'auth.login_failed': WithMeta<{ userId?: string; identifierDigest: string; reason: string }>;

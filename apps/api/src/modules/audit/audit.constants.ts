@@ -36,6 +36,12 @@ export const AuditAction = {
   OCCUPATION_DOCUMENT_SUBMITTED: 'occupation.document_submitted',
   OCCUPATION_REQUEST_CANCELLED: 'occupation.request_cancelled',
 
+  // Profile
+  PROFILE_CREATED: 'profile.created',
+  PROFILE_UPDATED: 'profile.updated',
+  PROFILE_COMPLETED: 'profile.completed',
+  PROFILE_DELETED: 'profile.deleted',
+
   // Admin actions
   ADMIN_FORCE_LOGOUT: 'admin.force_logout',
   ADMIN_USER_RESTORE: 'admin.user_restore',

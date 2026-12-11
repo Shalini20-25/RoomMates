@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "jest --runInBand",
     "test:watch": "jest --watch --runInBand",
-    "admin:promote": "tsx src/scripts/promote-admin.ts"
+    "admin:promote": "tsx src/scripts/promote-admin.ts",
+    "db:sync-indexes": "tsx src/scripts/sync-indexes.ts"
   },
   "dependencies": {
     "argon2": "^0.45.2",

@@ -23,5 +23,6 @@ Object.assign(process.env, {
   GITHUB_CLIENT_ID: 'github-client-id',
   GITHUB_CLIENT_SECRET: 'github-client-secret',
   OCCUPATION_DOCUMENT_HOSTS: 'res.cloudinary.com',
+  PROFILE_PHOTO_HOSTS: 'res.cloudinary.com',
   OTP_DEV_LOG: 'false', // deliver through the (mocked) providers so tests can read the codes
 });
