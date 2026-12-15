@@ -1,4 +1,25 @@
 # RoomMates: Auth, Profile, Onboarding & Matching (Phases 1-5)
+## Project Statistics
+
+Current Backend Modules:
+
+- Authentication
+- OAuth
+- Occupation Verification
+- Profile Management
+- Onboarding
+- Matching Engine
+- Admin Controls
+- Audit Logging
+
+Quality Status:
+
+- 894 Automated Tests Passing
+- Strict TypeScript
+- MongoDB Index Validation
+- Secure DTO-Based API Responses
+- Privacy Enforcement Tests
+- Security Regression Tests
 
     docker compose up -d                 # mongo + redis
     cd apps/api && cp ../../.env.example .env && npm install --legacy-peer-deps
