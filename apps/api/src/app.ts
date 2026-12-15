@@ -8,6 +8,7 @@ import { registerAuditListeners } from '@/modules/audit/audit.listeners';
 import adminRoutes from '@/modules/admin/admin.routes';
 import authRoutes from '@/modules/auth/auth.routes';
 import oauthRoutes from '@/modules/auth/oauth/oauth.routes';
+import { matchingRouter } from '@/modules/matching/matching.routes';
 import { onboardingRouter } from '@/modules/onboarding/onboarding.routes';
 import { profileRouter } from '@/modules/profile/profile.routes';
 import { occupationRouter } from '@/modules/occupation/occupation-verification.routes';
@@ -33,6 +34,7 @@ export function createApp(): Express {
   app.use('/api/v1/occupation', occupationRouter);
   app.use('/api/v1/profile', profileRouter);
   app.use('/api/v1/onboarding', onboardingRouter);
+  app.use('/api/v1/matches', matchingRouter);
   app.use('/api/v1/admin', adminRoutes);
   // Future modules mount here: /api/v1/swipe, /chat, /listings, /matching ...
 

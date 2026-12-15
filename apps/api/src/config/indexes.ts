@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 // Importing the models registers them, so every collection is covered.
 import '@/modules/audit/audit-log.model';
 import '@/modules/auth/session.model';
+import '@/modules/matching/match-candidate.model';
 import '@/modules/occupation/occupation-verification.model';
 import '@/modules/profile/profile.model';
 import '@/modules/users/user.model';

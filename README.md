@@ -1,9 +1,9 @@
-# RoomMates: Auth, Profile & Onboarding (Phases 1-4)
+# RoomMates: Auth, Profile, Onboarding & Matching (Phases 1-5)
 
     docker compose up -d                 # mongo + redis
     cd apps/api && cp ../../.env.example .env && npm install --legacy-peer-deps
     npm run dev                          # http://localhost:4000/health
-    npm test                             # Jest + Supertest, 494 tests
+    npm test                             # Jest + Supertest (see the Phase 5 report for the final count)
     npm run typecheck                    # src + tests
     npm run admin:promote -- you@example.com   # create the first admin
 npm run db:sync-indexes              # dry run: shows index changes (add -- --apply to make them)
@@ -11,7 +11,7 @@ npm run db:sync-indexes              # dry run: shows index changes (add -- --ap
 ## What's here
 Password auth, email OTP, phone OTP, sessions (rotation + reuse detection), Google/GitHub OAuth,
 occupation verification (levels 0-3), admin controls, an append-only audit log, and (Phase 4) roommate
-profiles with completion scoring and onboarding tracking.
+profiles with completion scoring and onboarding tracking, and (Phase 5) the matching engine.
 
 ## API map (base `/api/v1`)
 | Area | Routes |
@@ -21,6 +21,7 @@ profiles with completion scoring and onboarding tracking.
 | Occupation | `GET /occupation`, `PUT /occupation/declaration`, `POST /occupation/org-email/send, verify`, `POST /occupation/documents`, `DELETE /occupation/requests/:id` |
 | Profile | `POST /profile`, `GET /profile/me`, `PATCH /profile`, `DELETE /profile`, `GET /profile/completion` |
 | Onboarding | `GET /onboarding/status` |
+| Matching | `GET /matches/discover`, `GET /matches/:userId`, `GET /matches/eligibility` |
 | Admin | `GET /admin/users`, `GET /admin/users/:id`, `POST /admin/users/:id/suspend, unsuspend, restore, force-logout`, `GET /admin/audit-logs`, `GET /admin/occupation-requests`, `POST /admin/occupation-requests/:id/approve, reject` |
 
 ## OAuth flow (frontend contract)
@@ -79,3 +80,87 @@ what tells an unverified user to verify.
 ### Indexes / deploy
 `autoIndex` is off in production. Run `npm run db:sync-indexes` (dry run) and then `-- --apply` as a deploy step.
 New in Phase 4: unique `profiles.userId`, plus `{isComplete, city, state}` and `{budgetMin, budgetMax}` for discovery.
+
+## Matching engine (Phase 5)
+
+Read-only in this phase: it scores and ranks people, and remembers who was shown to whom. There is deliberately
+no like / pass / match route yet. **No new environment variables** (`.env.example` is unchanged).
+
+Priorities when requirements collide: security, privacy, data correctness, backward compatibility, performance,
+convenience. Privacy overrides explanations; the DTO overrides the database schema; eligibility overrides scores.
+
+### Who can take part (the person asking AND every candidate)
+An **active**, **undeleted** account with a **verified email**, **completed required onboarding** (account created,
+email verified, profile started, profile completed; phone verification stays optional, exactly as in Phase 4), and a
+**complete profile** at or above the Phase 4 completion requirement. Anyone else is invisible to matching, and
+eligibility always wins over a good score. "Hidden" users are exactly those failing any rule above, plus pairs
+whose hard preferences (gender or age, either direction) conflict.
+
+A viewer who cannot match gets `403 MATCHING_NOT_ELIGIBLE` with `details: { blockers }`, where blockers are only
+`verify_email`, `create_profile`, `complete_profile` or `account_unavailable`. It never contains scores, thresholds or
+missing-field names; use the Phase 4 endpoints `/profile/completion` and `/onboarding/status` for those.
+
+### Compatibility score (0-100): deterministic, symmetric, documented in `matching.scoring.ts`
+| Category | Weight | Factors (share of the category) |
+|---|---|---|
+| Lifestyle | 40 | sleep 20, wake-up 10, cleanliness 20, smoking 15, drinking 8, pets 7, diet 12, cooking 8 |
+| Housing | 30 | budget 45, city 20, preferred localities 20, move-in date 15 |
+| Preferences | 20 | gender preference 50, age preference 50 (mutual: each person's wishes must fit the other) |
+| Professional | 10 | occupation 50, work mode 50 |
+
+- Each factor scores 0-100 (ordinal distance for schedules, cleanliness and cooking; similarity tables for diet,
+  occupation and work mode; range overlap for budget; linear decay to 0 at 120 days for move-in; overlap of the
+  shorter list for localities). Scores are whole numbers; the same pair always gets the same score, in either direction.
+- A factor either person left blank is **skipped, not guessed**: a category is the weighted average of what could be
+  compared, and the overall is the weighted average of the categories that could be evaluated.
+- **Hard preferences** are dealbreakers: a violated gender or age preference makes the pair score 0 and keeps it out
+  of results entirely.
+- **Profile quality** (completion) is an eligibility gate and a tie-breaker, not part of the score: the score answers
+  "how well do these two fit", and between equal fits the more complete profile ranks first, then user id (stable paging).
+
+### Endpoints (all `GET`, all `Cache-Control: no-store`, all behind login + verified email)
+- `/matches/discover?limit=20&page=1&minScore=0&sort=score&city=` returns `items` (each a `MatchPublicProfile`),
+  `page`, `limit`, `total`, `truncated`, `city`. Defaults to the viewer's own city. At most 500 candidates are scored
+  per request (the most complete profiles are kept). `sort` is the extension point for future orderings.
+- `/matches/:userId` returns `{ match: MatchPublicProfile }`. Only people who would also appear in discovery are
+  available; **everyone else (yourself, unknown ids, hidden users) gets the identical 404**.
+- `/matches/eligibility` returns exactly `{ eligible, blockers }`.
+
+### The public contract (`matching.contract.ts`, `match-public-profile.dto.ts`)
+Every match response is a `MatchPublicProfile`, and nothing else may be sent:
+
+| Group | Fields |
+|---|---|
+| `identity` | userId, displayName, profilePhotoUrl |
+| `demographics` | age (derived from the date of birth), gender |
+| `location` | city, state, country |
+| `lifestyle` | sleepSchedule, wakeupSchedule, cleanlinessLevel, smoker, drinker, petsFriendly, vegetarian, nonVegetarian, vegan, cookingFrequency |
+| `housing` | budgetMin, budgetMax, preferredLocations, moveInDate |
+| `professional` | occupation, workMode |
+| `profile` | bio |
+| `matching` | compatibilityScore, compatibilityBreakdown (rating, category scores, factor scores), matchingExplanation (summary, strengths, concerns) |
+
+How privacy is enforced, in layers:
+1. **Minimal reads.** Matching queries a fixed field projection, so names, employer, college, contact details, OAuth,
+   occupation verification data, sessions and suspension metadata are never even loaded.
+2. **Explicit mapping.** `toMatchPublicProfile` writes out each output field by name; nothing is spread or copied wholesale.
+3. **Strict schemas, fail closed.** Every response is parsed through `strictObject` schemas as the last step before
+   sending (`respond`). An unlisted key anywhere makes the request fail with a generic 500 and nothing is sent.
+4. **Explanations use public fields only.** Hard preferences are not shown as factors, factors that could not be
+   evaluated are omitted, and nothing reports how complete a profile is or how certain a score is.
+
+To add a field you must edit the contract schema (and the approved list in `tests/matching.privacy.test.ts`).
+A new matching endpoint must build its output through `toMatchPublicProfile` and send it through `respond`; a test
+introspects the router and fails until every route has privacy coverage.
+
+### Stored decisions (`MatchCandidate`)
+One row per viewer-to-candidate direction, written in one bulk upsert per request: ids, score, category scores,
+algorithm version (`SCORE_VERSION`), first/last seen and a counter. `status` (`suggested | liked | passed | matched`)
+and `decidedAt` are reserved for the swipe feature; nothing sets anything but `suggested`, and re-running discovery
+can never overwrite a later decision. `pairKey` is the same in both directions, so a future mutual-match check is a
+single indexed lookup. Unique index on `(userId, candidateUserId)`.
+
+### Scale notes
+Hard filters (completion, city, and gender and age wishes in both directions) run in MongoDB; the exact decision is made
+in code, so the database filter can only over-include (property-tested). City uses a case-insensitive collation, fine
+at launch scale; later, store and index a normalised city key. Run `npm run db:sync-indexes` as a deploy step.
